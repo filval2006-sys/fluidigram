@@ -131,6 +131,52 @@ export function resolveSymbol(def: SymbolDef, props: Record<string, string> = {}
   }
 }
 
+/** Pneumatic piston actuator above a 10×10 ball valve body: chambers split by a piston, ports on the air side. */
+const pistonActuator = (spring: boolean): Prim[] => [
+  { k: 'circle', cx: 5, cy: 5, r: 1.2, fill: 'ink' },
+  { k: 'rect', x: 1, y: -11, w: 8, h: 10, fill: 'paper' },
+  { k: 'path', d: 'M5,5 V-6 M2,-6 H8' },
+  ...(spring ? [{ k: 'path', d: 'M5,-6 V-7 L3.2,-7.7 L6.8,-8.7 L3.2,-9.7 L5,-10.4 V-11' } as Prim] : []),
+]
+
+const PNEU_BALL_SINGLE: PortDef[] = [W, E, { id: 'air', x: 0, y: -5, dir: 'W', medium: 'air' }]
+const PNEU_BALL_DOUBLE: PortDef[] = [W, E, { id: 'air-a', x: 0, y: -5, dir: 'W', medium: 'air' }, { id: 'air-b', x: 10, y: -10, dir: 'E', medium: 'air' }]
+
+/** Electro-pneumatic pilot valve 5/2: two squares (energized: straight arrows; rest: crossed), solenoid on the left, spring or 2nd solenoid on the right. */
+function pilot52Prims(double: boolean): Prim[] {
+  const out: Prim[] = [
+    // solenoid actuator (left)
+    { k: 'path', d: 'M-1.5,5 H0' },
+    { k: 'rect', x: -6, y: 2.5, w: 4.5, h: 5, fill: 'paper' },
+    { k: 'path', d: 'M-6,7.5 L-1.5,2.5' },
+  ]
+  if (double) {
+    out.push({ k: 'path', d: 'M20,5 H21.5' }, { k: 'rect', x: 21.5, y: 2.5, w: 4.5, h: 5, fill: 'paper' }, { k: 'path', d: 'M21.5,7.5 L26,2.5' })
+  } else {
+    out.push({ k: 'path', d: 'M20,5 H21 L22,2.8 L24,7.2 L26,2.8 L27,5 H28' })
+  }
+  return out
+}
+
+/** 5/2 pilot valve: ports A, B (to the actuator), P (supply), R, S (exhausts); single solenoid + spring or double solenoid. */
+function pilot52(id: string, name: L10n, double: boolean): SymbolDef {
+  return {
+    id, name, category: 'valves', w: 20, h: 10, tagPrefix: 'EV', legend: true,
+    extent: { x: -6, y: 0, w: double ? 32 : 34, h: 10 }, avoidSides: ['W', 'E'],
+    keywords: ['5/2', 'pilota', 'pilot', 'distributore', 'aria', 'pneumatica', 'solenoide', 'elettrovalvola', double ? 'bistabile' : 'monostabile', 'ev', 'directional'],
+    ports: [
+      { id: 'a', x: 5, y: 0, dir: 'N', medium: 'air' }, { id: 'b', x: 15, y: 0, dir: 'N', medium: 'air', optional: true }, // B stays free on a single-acting actuator
+      { id: 'r', x: 5, y: 10, dir: 'S', medium: 'air', optional: true }, { id: 'p', x: 10, y: 10, dir: 'S', medium: 'air' }, { id: 's', x: 15, y: 10, dir: 'S', medium: 'air', optional: true },
+    ],
+    prims: [
+      { k: 'rect', x: 0, y: 0, w: 10, h: 10, fill: 'paper' }, { k: 'rect', x: 10, y: 0, w: 10, h: 10, fill: 'paper' },
+      { k: 'path', d: 'M3,9 V1.6 M1.9,3.1 L3,1.6 L4.1,3.1 M7,1 V8.4 M5.9,6.9 L7,8.4 L8.1,6.9' },
+      { k: 'path', d: 'M12.5,9 L17.5,1.6 M16.1,2.4 L17.5,1.6 L17.6,3.3 M12.5,1 L17.5,8.4 M16.1,7.6 L17.5,8.4 L17.6,6.7' },
+      ...pilot52Prims(double),
+    ],
+  }
+}
+
 /** Quick disconnect: female half on the left, male on the right; with optional self-sealing check valves. */
 function qdPrims(p: Record<string, string>): Prim[] {
   const g = p.state === 'disconnected' ? 1.5 : 0
@@ -203,6 +249,21 @@ const SYMBOLS: SymbolDef[] = [
     ports: [W, E, { id: 'c', x: 5, y: 10, dir: 'S' }],
     prims: [through, { k: 'path', d: 'M5,5 V10' }, { k: 'path', d: 'M1,2 L1,8 L5,5 Z M9,2 L9,8 L5,5 Z M3.5,9.5 L6.5,9.5 L5,5 Z', fill: 'paper' }, ...actuatorCircle('SV')],
   },
+  {
+    id: 'valve.ball.pneu', name: { it: 'Valvola a sfera pneumatica (ritorno a molla)', en: 'Pneumatic ball valve (spring return)' }, category: 'valves', w: 10, h: 10, tagPrefix: 'PBV', legend: true,
+    extent: { x: 0, y: -11, w: 14, h: 21 }, avoidSides: ['N'], ports: PNEU_BALL_SINGLE,
+    keywords: ['servovalvola', 'attuata', 'pneumatica', 'aria', 'pistone', 'molla', 'singolo effetto', 'actuated', 'air', 'piston', 'single acting', 'spring', 'ball'],
+    prims: [through, bowtie, ...pistonActuator(true), { k: 'path', d: 'M0,-5 H1' }],
+    variantPrims: (p) => (p.normal ? [{ k: 'text', x: 10.8, y: -4.6, s: p.normal, size: 2, anchor: 'start' }] : []),
+  },
+  {
+    id: 'valve.ball.pneu2', name: { it: 'Valvola a sfera pneumatica (doppio effetto)', en: 'Pneumatic ball valve (double acting)' }, category: 'valves', w: 10, h: 10, tagPrefix: 'PBV', legend: true,
+    extent: { x: 0, y: -11, w: 10, h: 21 }, avoidSides: ['N'], ports: PNEU_BALL_DOUBLE,
+    keywords: ['servovalvola', 'attuata', 'pneumatica', 'aria', 'pistone', 'doppio effetto', 'actuated', 'air', 'piston', 'double acting', 'ball'],
+    prims: [through, bowtie, ...pistonActuator(false), { k: 'path', d: 'M0,-5 H1 M9,-10 H10' }],
+  },
+  pilot52('valve.pilot52', { it: 'Elettrovalvola pilota 5/2 (solenoide + molla)', en: '5/2 pilot solenoid valve (solenoid + spring)' }, false),
+  pilot52('valve.pilot52.double', { it: 'Elettrovalvola pilota 5/2 (doppio solenoide)', en: '5/2 pilot solenoid valve (double solenoid)' }, true),
   inline('valve.regulator', 'Regolatore di pressione', 'Pressure regulator', 'PRV',
     [through, bowtie, { k: 'path', d: 'M5,5 V0' }, { k: 'path', d: 'M1.5,0 A3.5,3.5 0 0 1 8.5,0 Z', fill: 'paper' }],
     { extent: { x: 0, y: -4, w: 10, h: 14 }, avoidSides: ['N'], keywords: ['riduttore', 'riduzione', 'regulator'] }),
@@ -351,6 +412,10 @@ const SYMBOLS: SymbolDef[] = [
 
 export const ALL_SYMBOLS: readonly SymbolDef[] = SYMBOLS
 export const SYMBOL_LIBRARY: ReadonlyMap<string, SymbolDef> = new Map(SYMBOLS.map((s) => [s.id, s]))
+
+/** True if the port is a control-air connection (pneumatic actuator or pilot valve). */
+export const isAirPort = (symbolId: string, portId: string): boolean =>
+  SYMBOL_LIBRARY.get(symbolId)?.ports.some((p) => p.id === portId && p.medium === 'air') ?? false
 
 export function getSymbol(id: string): SymbolDef {
   const s = SYMBOL_LIBRARY.get(id)

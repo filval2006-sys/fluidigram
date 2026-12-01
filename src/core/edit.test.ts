@@ -145,3 +145,27 @@ describe('quick disconnect', () => {
     expect(bomRows({ components: comps, lines: [], annotations: [] }, 'en').find((r) => r.tag === 'c')?.type).toContain('no valves')
   })
 })
+
+describe('pneumatic actuation', () => {
+  it('pneumatic ball valves and the 5/2 pilot valve have air ports; pilot valves are not process phase valves', async () => {
+    const { createEmptyDocument } = await import('./documents')
+    const { isAirPort } = await import('./symbols/library')
+    const { phaseValves } = await import('./topology')
+    const { runChecks } = await import('./checks')
+    const doc = createEmptyDocument()
+    const v = addComponent(doc, 'valve.ball.pneu', 100, 100)
+    const w = addComponent(doc, 'valve.ball.pneu2', 200, 100)
+    const p = addComponent(doc, 'valve.pilot52', 150, 160)
+    expect(isAirPort(v.symbol, 'air')).toBe(true)
+    expect(isAirPort(v.symbol, 'a')).toBe(false)
+    expect(isAirPort(w.symbol, 'air-b')).toBe(true)
+    expect(phaseValves(doc.drawing).map((c) => c.id).sort()).toEqual([v.id, w.id].sort())
+    // pilot A -> actuator air port with control air: fine; with oxidizer: error
+    const ok = connectPorts(doc.drawing, { componentId: p.id, portId: 'a' }, { componentId: v.id, portId: 'air' }, 'pneumatic')!
+    expect(runChecks(doc).some((i) => i.code === 'air-fluid')).toBe(false)
+    doc.drawing.lines.find((l) => l.id === ok)!.fluid = 'oxidizer'
+    expect(runChecks(doc).some((i) => i.code === 'air-fluid')).toBe(true)
+    // exhaust ports may stay open
+    expect(runChecks(doc).some((i) => i.code === 'open-port' && i.targets.includes(p.id) && /“[rs]”/.test(i.message.en))).toBe(false)
+  })
+})

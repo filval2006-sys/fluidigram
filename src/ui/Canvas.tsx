@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import {
-  FLUIDS, addAnnotation, addComponent, annotationBounds, autoRoute, renderAnnotation, branchFromLine, runChecks, traceFlow, componentPorts, connectPorts, deleteItems,
+  FLUIDS, addAnnotation, addComponent, annotationBounds, autoRoute, renderAnnotation, branchFromLine, runChecks, traceFlow, componentPorts, connectPorts, deleteItems, isAirPort,
   freePorts, drawingBounds, lineRoute, mirrorComponents, moveSegment, nearestOnRoute, obstaclesOf, pickPortToward,
   mountInstrument, lineWidth, phaseValves, cycleValveState, planLabels, reconnectLine, renderComponent, renderLine, resolvePort, rotateComponents, routeLine, snap, worldExtent,
   type Component, type Dir, type Point, type PortRef,
@@ -417,7 +417,9 @@ export function Canvas() {
       const a: PortRef = { componentId: d.from.comp.id, portId: d.from.id }
       const b: PortRef = { componentId: d.hover.comp.id, portId: d.hover.id }
       let newId: string | undefined
-      st.edit((doc) => { newId = connectPorts(doc.drawing, a, b, draw.fluid, draw.size) })
+      // a control-air connection (pneumatic actuator, pilot valve) always gets a control-air line
+      const air = isAirPort(d.from.comp.symbol, a.portId) || isAirPort(d.hover.comp.symbol, b.portId)
+      st.edit((doc) => { newId = connectPorts(doc.drawing, a, b, air ? 'pneumatic' : draw.fluid, air ? undefined : draw.size) })
       if (newId) st.setSelection([newId])
     } else if (d.t === 'connect' && d.from && d.lineHover) {
       const a: PortRef = { componentId: d.from.comp.id, portId: d.from.id }

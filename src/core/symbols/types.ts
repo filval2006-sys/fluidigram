@@ -12,7 +12,16 @@ export type Prim =
   | { k: 'rect'; x: number; y: number; w: number; h: number; fill?: Fill }
   | { k: 'text'; x: number; y: number; s: string; size: number; anchor?: 'start' | 'middle' | 'end' }
 
-export interface PortDef { id: string; x: number; y: number; dir: Dir }
+export interface PortDef {
+  id: string
+  x: number
+  y: number
+  dir: Dir
+  /** 'air' = control-air connection (actuator or pilot valve): its lines carry the control-air fluid, not the process fluid */
+  medium?: 'air'
+  /** may stay unconnected without a warning (exhaust of a pilot valve) */
+  optional?: boolean
+}
 
 export interface OptionDef {
   key: string

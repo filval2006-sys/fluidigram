@@ -30,7 +30,8 @@ export function traceFlow(doc: FluidDocument, phaseId: string): FlowResult {
     const keys = def.ports.map((p) => portKey(c.id, p.id))
     keys.forEach((k) => uf.find(k))
     let passes = JOIN_ALL.has(def.id)
-    if (def.category === 'valves' && def.id !== 'valve.relief') {
+    if (def.id.startsWith('valve.pilot')) passes = false // control-air circuit: not part of the process flow
+    else if (def.category === 'valves' && def.id !== 'valve.relief') {
       const st = c.states?.[phaseId]
       passes = def.id === 'valve.pyro' ? st === 'open' : st !== 'closed'
     }

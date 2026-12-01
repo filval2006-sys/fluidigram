@@ -114,6 +114,7 @@ function collectIssues(doc: FluidDocument): CheckIssue[] {
     for (const p of ports) {
       if (connected.has(portKey(c.id, p.id)) || ends.has(p.id)) continue
       // drains and relief outlets are deliberately left open
+      if (def.ports.find((q) => q.id === p.id)?.optional) continue
       if ((def.id === 'valve.relief' && p.id === 'out') || ((def.id === 'valve.solenoid3' || def.id === 'valve.servo3') && p.id === 'c')) continue
       add('warning', 'open-port', { it: `${c.tag}: la porta «${p.id}» non è collegata.`, en: `${c.tag}: port “${p.id}” is not connected.` }, [c.id], `:${p.id}`)
     }
@@ -124,12 +125,18 @@ function collectIssues(doc: FluidDocument): CheckIssue[] {
     const def = getSymbol(c.symbol)
     if (def.category === 'vessels' || def.category === 'engine' || def.category === 'instruments') continue
     const ls = linesOf(c.id)
+    // control-air connections (actuator, pilot valve) must carry control air; they never count as a process fluid mix
+    const airLines = ls.filter((l) => [l.from, l.to].some((r) => r.componentId === c.id && def.ports.some((p) => p.id === r.portId && p.medium === 'air')))
+    for (const l of airLines) {
+      if (l.fluid === 'oxidizer' || l.fluid === 'fuel') add('error', 'air-fluid', both((x) => x === 'it' ? `${c.tag}: un attacco aria di comando è collegato a una linea di ${fluidWord(l.fluid, 'it')}, non di aria di comando.` : `${c.tag}: a control-air connection is wired to a ${fluidWord(l.fluid, 'en')} line, not a control-air line.`), [c.id, l.id], `:${l.id}`)
+    }
+    const processLines = ls.filter((l) => !airLines.includes(l))
     if (!MIXES_FLUIDS.has(def.id)) {
-      const fl = [...new Set(ls.map((l) => l.fluid).filter((f) => f !== 'signal'))]
+      const fl = [...new Set(processLines.map((l) => l.fluid).filter((f) => f !== 'signal'))]
       if (fl.length > 1) add('error', 'fluid-mix', both((l) => `${c.tag}: ${l === 'it' ? 'collega fluidi diversi' : 'connects different fluids'} (${fl.map(fluidCode).join(', ')}).`), [c.id, ...ls.map((l) => l.id)])
     }
     if (!CHANGES_SIZE.has(def.id) && def.id !== 'fitting.junction') {
-      const sizes = [...new Set(ls.map((l) => l.size).filter((s): s is string => !!s))]
+      const sizes = [...new Set(processLines.map((l) => l.size).filter((s): s is string => !!s))]
       if (sizes.length > 1) add('info', 'size-mismatch', both((l) => l === 'it' ? `${c.tag}: diametri diversi sulle linee collegate (${sizes.join(' / ')}). Manca una riduzione?` : `${c.tag}: different sizes on the connected lines (${sizes.join(' / ')}). Is a reducer missing?`), [c.id, ...ls.map((l) => l.id)])
     }
   }
@@ -231,7 +238,7 @@ function collectIssues(doc: FluidDocument): CheckIssue[] {
   for (const c of d.components) {
     const def = getSymbol(c.symbol)
     const act = resolveSymbol(def, c.props).actuator
-    const electric = def.id.startsWith('valve.solenoid') || def.id.startsWith('valve.servo') || act === 'solenoid' || act === 'servo' || act === 'pneumatic'
+    const electric = def.id.startsWith('valve.solenoid') || def.id.startsWith('valve.servo') || def.id === 'valve.ball.pneu' || act === 'solenoid' || act === 'servo' || act === 'pneumatic'
     if (electric && !c.props.normal) add('warning', 'no-normal-state', both((l) => l === 'it' ? `${c.tag}: manca lo stato a riposo (NC/NA), importante per la sicurezza in caso di mancanza di alimentazione.` : `${c.tag}: missing rest state (NC/NO), important for safety if power is lost.`), [c.id])
   }
 

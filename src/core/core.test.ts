@@ -17,8 +17,8 @@ describe('symbol library', () => {
       expect(def.w % 10).toBe(0)
       expect(def.h % 10).toBe(0)
       for (const p of def.ports) {
-        expect(p.x % GRID).toBe(0)
-        expect(p.y % GRID).toBe(0)
+        expect(Math.abs(p.x % GRID)).toBe(0)
+        expect(Math.abs(p.y % GRID)).toBe(0)
       }
     })
   }

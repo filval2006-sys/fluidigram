@@ -23,7 +23,7 @@ export const JOIN_ALL = new Set([
 /** Valves for which it makes sense to state the per-phase state (check and relief valves work on their own). */
 function isPhaseValve(c: Component): boolean {
   const def = getSymbol(c.symbol)
-  return def.category === 'valves' && !def.id.startsWith('valve.check') && def.id !== 'valve.relief'
+  return def.category === 'valves' && !def.id.startsWith('valve.check') && def.id !== 'valve.relief' && !def.id.startsWith('valve.pilot')
 }
 
 export const phaseValves = (d: Drawing): Component[] => d.components.filter(isPhaseValve)

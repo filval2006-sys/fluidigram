@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Pneumatic ball valves.** Two new symbols with a piston actuator: spring return (one air port, rest state NC/NO written next to it) and double acting (two air ports).
+- **5/2 pilot solenoid valve.** Two squares with the standard arrows, five ports (A, B, P, and the exhausts R and S) in two versions: solenoid + spring or double solenoid.
+- **Control-air handling.** Port B of the pilot valve may stay free (single-acting actuator). A line drawn from or to an air port is automatically a control-air line; the checks flag an air port wired to oxidizer or fuel, exhausts of the pilot valve may stay open, and pilot valves do not appear in the valve states of the operating phases.
+
 ## [0.5.2] - 2026-10-13
 
 ### Changed
