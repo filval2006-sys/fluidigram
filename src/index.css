@@ -107,9 +107,21 @@ button.danger { color: var(--danger); }
 .port:hover .port-dot, .port.live .port-dot { opacity: 1; r: 1.5; }
 .port-target { fill: rgba(47,111,237,.25); stroke: #2f6fed; stroke-width: .4; pointer-events: none; }
 .marquee { fill: rgba(47,111,237,.08); stroke: #2f6fed; stroke-width: .3; stroke-dasharray: 1.5 1; pointer-events: none; }
-.drawbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); z-index: 5; }
-.drawbar-label { color: var(--text-3); font-size: 12px; }
+.drawbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 24px); padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); z-index: 5; }
+.drawbar-label { color: var(--text-3); font-size: 12px; white-space: nowrap; }
 .drawbar-size { width: 130px; }
+.drawbar-group { display: flex; align-items: center; gap: 6px; padding-right: 10px; border-right: 1px solid var(--line); }
+.drawbar-group.air .drawbar-label { color: #0b7285; }
+.drawbar-group.off { opacity: .35; pointer-events: none; }
+.chip:disabled { cursor: default; }
+.levels { display: grid; gap: 4px; padding-bottom: 6px; } .levels > span { color: var(--text-3); font-size: 12px; }
+.layer-off { opacity: .16; pointer-events: none; }
+.layer-panel { position: absolute; right: 12px; bottom: 54px; display: grid; gap: 2px; padding: 4px 8px 4px 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+.layer-row { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--text-2); }
+.layer-row span { margin-left: 4px; min-width: 96px; }
+.layer-row.hidden span { opacity: .5; text-decoration: line-through; }
+.layer-row .icon-btn[aria-pressed="true"] { color: var(--accent); }
+.layer-row.hidden .icon-btn:first-child { color: var(--text-3); }
 .chips { display: flex; gap: 4px; } .chips.wrap { flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--line-strong); background: var(--panel); border-radius: 999px; font-size: 12px; }
 .chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }

@@ -149,16 +149,16 @@ describe('quick disconnect', () => {
 describe('pneumatic actuation', () => {
   it('pneumatic ball valves and the 5/2 pilot valve have air ports; pilot valves are not process phase valves', async () => {
     const { createEmptyDocument } = await import('./documents')
-    const { isAirPort } = await import('./symbols/library')
+    const { portMedium } = await import('./symbols/library')
     const { phaseValves } = await import('./topology')
     const { runChecks } = await import('./checks')
     const doc = createEmptyDocument()
     const v = addComponent(doc, 'valve.ball.pneu', 100, 100)
     const w = addComponent(doc, 'valve.ball.pneu2', 200, 100)
     const p = addComponent(doc, 'valve.pilot52', 150, 160)
-    expect(isAirPort(v.symbol, 'air')).toBe(true)
-    expect(isAirPort(v.symbol, 'a')).toBe(false)
-    expect(isAirPort(w.symbol, 'air-b')).toBe(true)
+    expect(portMedium(v.symbol, 'air')).toBe('air')
+    expect(portMedium(v.symbol, 'a')).toBe('process')
+    expect(portMedium(w.symbol, 'air-b')).toBe('air')
     expect(phaseValves(doc.drawing).map((c) => c.id).sort()).toEqual([v.id, w.id].sort())
     // pilot A -> actuator air port with control air: fine; with oxidizer: error
     const ok = connectPorts(doc.drawing, { componentId: p.id, portId: 'a' }, { componentId: v.id, portId: 'air' }, 'pneumatic')!
@@ -167,5 +167,58 @@ describe('pneumatic actuation', () => {
     expect(runChecks(doc).some((i) => i.code === 'air-fluid')).toBe(true)
     // exhaust ports may stay open
     expect(runChecks(doc).some((i) => i.code === 'open-port' && i.targets.includes(p.id) && /“[rs]”/.test(i.message.en))).toBe(false)
+  })
+})
+
+describe('line type follows the ports', () => {
+  const setup = async () => {
+    const { createEmptyDocument } = await import('./documents')
+    const { reconnectLine, branchFromLine } = await import('./edit')
+    const doc = createEmptyDocument()
+    const ball = addComponent(doc, 'valve.ball.pneu', 100, 60)
+    const pilot = addComponent(doc, 'valve.pilot52', 100, 120)
+    const tank = addComponent(doc, 'vessel.tank', 40, 60)
+    const vent = addComponent(doc, 'fitting.vent', 160, 60)
+    const ref = (c: { id: string }, portId: string) => ({ componentId: c.id, portId })
+    return { doc, ball, pilot, tank, vent, ref, reconnectLine, branchFromLine }
+  }
+
+  it('an air connection always gets control air, whatever the toolbar says', async () => {
+    const { doc, ball, pilot, ref } = await setup()
+    const id = connectPorts(doc.drawing, ref(pilot, 'a'), ref(ball, 'air'), 'oxidizer', '1/4" OD', { airSize: 'Ø6 mm' })!
+    const l = doc.drawing.lines.find((x) => x.id === id)!
+    expect(l.fluid).toBe('pneumatic')
+    expect(l.size).toBe('Ø6 mm')
+  })
+
+  it('a process connection never gets control air; an air connection never joins a process one', async () => {
+    const { doc, ball, pilot, tank, ref } = await setup()
+    const id = connectPorts(doc.drawing, ref(tank, 'right'), ref(ball, 'a'), 'pneumatic', 'Ø6 mm', { processFluid: 'fuel' })!
+    expect(doc.drawing.lines.find((x) => x.id === id)!.fluid).toBe('fuel')
+    expect(connectPorts(doc.drawing, ref(pilot, 'a'), ref(ball, 'b'), 'pneumatic')).toBeUndefined()
+  })
+
+  it('neutral connections keep the toolbar fluid', async () => {
+    const { doc, tank, vent, ref } = await setup()
+    const id = connectPorts(doc.drawing, ref(tank, 'right'), ref(vent, 'a'), 'pressurant')!
+    expect(doc.drawing.lines.find((x) => x.id === id)!.fluid).toBe('pressurant')
+  })
+
+  it('reconnecting and branching respect the port kinds', async () => {
+    const { doc, ball, pilot, tank, vent, ref, reconnectLine } = await setup()
+    const air = connectPorts(doc.drawing, ref(pilot, 'a'), ref(ball, 'air'), 'pneumatic')!
+    // moving the end of the control-air line onto a process connection is refused
+    expect(reconnectLine(doc.drawing, air, 'to', ref(ball, 'b'))).toBe(false)
+    const proc = connectPorts(doc.drawing, ref(tank, 'right'), ref(ball, 'a'), 'oxidizer')!
+    expect(reconnectLine(doc.drawing, proc, 'to', ref(pilot, 'p'))).toBe(false)
+    expect(reconnectLine(doc.drawing, proc, 'to', ref(vent, 'a'))).toBe(true)
+  })
+
+  it('the spring-loaded regulator exists next to the dome-loaded one, which has an optional dome port', async () => {
+    const { getSymbol } = await import('./symbols/library')
+    expect(getSymbol('valve.regulator.spring').name.en).toMatch(/spring/i)
+    const dome = getSymbol('valve.regulator').ports.find((p) => p.id === 'dome')!
+    expect(dome.medium).toBe('air')
+    expect(dome.optional).toBe(true)
   })
 })

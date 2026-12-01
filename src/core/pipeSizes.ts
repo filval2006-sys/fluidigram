@@ -30,3 +30,5 @@ export function filterPipeSizes(query: string): PipeSizeGroup[] {
 }
 
 export const DEFAULT_PIPE_SIZE = '1/4" OD'
+/** Control-air tubing is usually thinner than the process lines. */
+export const DEFAULT_AIR_SIZE = 'Ø6 mm'

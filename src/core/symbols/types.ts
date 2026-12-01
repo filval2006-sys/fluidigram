@@ -17,8 +17,11 @@ export interface PortDef {
   x: number
   y: number
   dir: Dir
-  /** 'air' = control-air connection (actuator or pilot valve): its lines carry the control-air fluid, not the process fluid */
-  medium?: 'air'
+  /**
+   * Kind of line the connection accepts: 'air' = control air (actuator, pilot valve), 'process' = the fluid system
+   * (the valve body of a pneumatic valve). Without it the port takes either (tanks, junctions, regulators...).
+   */
+  medium?: 'air' | 'process'
   /** may stay unconnected without a warning (exhaust of a pilot valve) */
   optional?: boolean
 }

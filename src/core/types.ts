@@ -95,6 +95,11 @@ const ExportSettingsSchema = z.object({
   bom: z.boolean().default(true),
   /** valve states table per phase (if there are phases) */
   states: z.boolean().default(true),
+  /**
+   * sections of the document: the whole drawing, then the fluid system and the actuation (control air), each with its own
+   * bill of materials and the other level faded. Sections that would repeat the first one (no actuation drawn) are left out.
+   */
+  sections: z.object({ all: z.boolean().default(true), process: z.boolean().default(true), air: z.boolean().default(true) }).prefault({}),
 })
 export type ExportSettings = z.infer<typeof ExportSettingsSchema>
 

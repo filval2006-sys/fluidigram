@@ -3,6 +3,7 @@ import { portEnds } from './endpoints'
 import { traceFlow } from './flow'
 import { JOIN_ALL, UnionFind, phaseValves, portKey } from './topology'
 import { componentPorts } from './scene'
+import { mediumAccepts, portAccepts } from './media'
 import { getSymbol, resolveSymbol } from './symbols/library'
 import type { Component, Drawing, FluidDocument, FluidId, L10n, Lang } from './types'
 
@@ -36,7 +37,7 @@ const SINKS = new Set(['fitting.vent', 'engine.chamber'])
 /** Components that may legitimately connect different fluids. */
 const MIXES_FLUIDS = new Set(['valve.ball3', 'valve.solenoid3', 'valve.servo3', 'valve.relief', 'valve.pyro'])
 /** Components that change diameter by design. */
-const CHANGES_SIZE = new Set(['fitting.reducer', 'fitting.orifice', 'valve.regulator', 'valve.relief', 'fitting.burst', 'fitting.qd', 'fitting.hose', 'fitting.flange'])
+const CHANGES_SIZE = new Set(['fitting.reducer', 'fitting.orifice', 'valve.regulator', 'valve.regulator.spring', 'valve.relief', 'fitting.burst', 'fitting.qd', 'fitting.hose', 'fitting.flange'])
 
 const num = (s: string | undefined): number | null => {
   if (!s) return null
@@ -128,9 +129,14 @@ function collectIssues(doc: FluidDocument): CheckIssue[] {
     // control-air connections (actuator, pilot valve) must carry control air; they never count as a process fluid mix
     const airLines = ls.filter((l) => [l.from, l.to].some((r) => r.componentId === c.id && def.ports.some((p) => p.id === r.portId && p.medium === 'air')))
     for (const l of airLines) {
-      if (l.fluid === 'oxidizer' || l.fluid === 'fuel') add('error', 'air-fluid', both((x) => x === 'it' ? `${c.tag}: un attacco aria di comando è collegato a una linea di ${fluidWord(l.fluid, 'it')}, non di aria di comando.` : `${c.tag}: a control-air connection is wired to a ${fluidWord(l.fluid, 'en')} line, not a control-air line.`), [c.id, l.id], `:${l.id}`)
+      if (!mediumAccepts('air', l.fluid)) add('error', 'air-fluid', both((x) => x === 'it' ? `${c.tag}: un attacco aria di comando è collegato a una linea di ${fluidWord(l.fluid, 'it')}, non di aria di comando.` : `${c.tag}: a control-air connection is wired to a ${fluidWord(l.fluid, 'en')} line, not a control-air line.`), [c.id, l.id], `:${l.id}`)
     }
     const processLines = ls.filter((l) => !airLines.includes(l))
+    // a process connection (the body of a pneumatic valve) must not carry control air
+    for (const l of processLines) {
+      const ref = [l.from, l.to].find((r) => r.componentId === c.id)
+      if (ref && l.fluid === 'pneumatic' && !portAccepts(d, ref, l.fluid)) add('error', 'air-fluid', both((x) => x === 'it' ? `${c.tag}: la connessione «${ref.portId}» è del fluido di processo, ma ci arriva una linea di aria di comando.` : `${c.tag}: connection “${ref.portId}” is a process connection but a control-air line is wired to it.`), [c.id, l.id], `:${l.id}`)
+    }
     if (!MIXES_FLUIDS.has(def.id)) {
       const fl = [...new Set(processLines.map((l) => l.fluid).filter((f) => f !== 'signal'))]
       if (fl.length > 1) add('error', 'fluid-mix', both((l) => `${c.tag}: ${l === 'it' ? 'collega fluidi diversi' : 'connects different fluids'} (${fl.map(fluidCode).join(', ')}).`), [c.id, ...ls.map((l) => l.id)])

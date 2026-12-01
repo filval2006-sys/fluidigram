@@ -17,7 +17,7 @@ export const SAMPLE_DOCUMENT: FluidDocument = {
   },
   revisions: [{ rev: 'A', date: '2026-10-01', description: { it: 'Prima emissione', en: 'First issue' }, author: 'F.V.' }],
   phases: [],
-  export: { format: 'A3', size: 'medium', lang: 'it', color: true, legend: true, bom: true, states: true },
+  export: { format: 'A3', size: 'medium', lang: 'it', color: true, legend: true, bom: true, states: true, sections: { all: true, process: true, air: true } },
   drawing: {
     annotations: [],
     components: [

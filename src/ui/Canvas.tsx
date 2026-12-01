@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react'
-import { Maximize, Minus, Plus } from 'lucide-react'
+import { Eye, EyeOff, Lock, Maximize, Minus, Plus, Unlock } from 'lucide-react'
 import {
-  FLUIDS, addAnnotation, addComponent, annotationBounds, autoRoute, renderAnnotation, branchFromLine, runChecks, traceFlow, componentPorts, connectPorts, deleteItems, isAirPort,
+  FLUIDS, LAYERS_OPEN, addAnnotation, addComponent, annotationBounds, autoRoute, renderAnnotation, branchFromLine, runChecks, traceFlow, componentPorts, canConnect, connectPorts, deleteItems, portAccepts, portMedium, viewSets,
   freePorts, drawingBounds, lineRoute, mirrorComponents, moveSegment, nearestOnRoute, obstaclesOf, pickPortToward,
   mountInstrument, lineWidth, phaseValves, cycleValveState, planLabels, reconnectLine, renderComponent, renderLine, resolvePort, rotateComponents, routeLine, snap, worldExtent,
   type Component, type Dir, type Point, type PortRef,
@@ -60,6 +60,9 @@ export function Canvas() {
   const activePhase = useShownPhase()
   // in the Operation step the diagram is for viewing: no moving, connecting or deleting; valves are clicked to change their state
   const locked = useStore((s) => s.step === 'operation')
+  const layerPref = useStore((s) => s.layers)
+  // the levels are for drawing: in Operation the whole plant is shown
+  const layers = locked ? LAYERS_OPEN : layerPref
   const store = useStore
   const sheet = tab.doc.drawing
   const selection = useMemo(() => new Set(tab.selection), [tab.selection])
@@ -208,6 +211,7 @@ export function Canvas() {
     [sheet.components, activePhase, labels],
   )
   const annHtml = useMemo(() => sheet.annotations.map((a) => [a, renderAnnotation(a, 'it'), annotationBounds(a, 'it')] as const), [sheet.annotations])
+  const { visible: shown, editable: active } = useMemo(() => viewSets(sheet, layers), [sheet, layers])
   const liveLines = useMemo(() => (activePhase ? traceFlow(tab.doc, activePhase).live : null), [tab.doc, activePhase])
   const issueMap = useMemo(() => {
     const m = new Map<string, 'error' | 'warning' | 'info'>()
@@ -221,12 +225,14 @@ export function Canvas() {
     [sheet, labels],
   )
 
-  const findPortAt = (w: Point, exclude?: Cand, allow?: PortRef): Cand | undefined => {
+  const findPortAt = (w: Point, exclude?: Cand, allow?: PortRef, ok?: (ref: PortRef) => boolean): Cand | undefined => {
     let best: { d: number; cands: Cand[] } | undefined
     for (const c of sheet.components) {
+      if (!active.components.has(c.id)) continue
       const free = componentPorts(c).filter((p) => (allow && allow.componentId === c.id && allow.portId === p.id) || freePorts(sheet, c).some((f) => f.id === p.id))
       for (const p of free) {
         if (exclude && exclude.comp.id === c.id && exclude.id === p.id) continue
+        if (ok && !ok({ componentId: c.id, portId: p.id })) continue
         const d = Math.hypot(p.p.x - w.x, p.p.y - w.y)
         if (d > PORT_HIT) continue
         const cand: Cand = { comp: c, id: p.id, p: p.p, dir: p.dir }
@@ -242,6 +248,7 @@ export function Canvas() {
   const lineAt = (w: Point): { lineId: string; point: Point } | undefined => {
     let best: { lineId: string; point: Point; dist: number } | undefined
     for (const [l, , pts] of lineHtml) {
+      if (!active.lines.has(l.id)) continue
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i]
         const cx = Math.min(Math.max(w.x, Math.min(a.x, b.x)), Math.max(a.x, b.x))
@@ -376,8 +383,12 @@ export function Canvas() {
     } else if (drag.t === 'connect') {
       let from = drag.from
       if (!from && Math.hypot(w.x - drag.cands[0].p.x, w.y - drag.cands[0].p.y) > 2) from = pickPortToward(drag.cands, w)
-      const hover = from ? findPortAt(w, from) : undefined
-      setDrag({ ...drag, cur: w, from, hover, lineHover: from && !hover ? lineAt(w) : undefined })
+      // only the connections that suit the one the line starts from can be reached
+      const fromRef: PortRef | undefined = from && { componentId: from.comp.id, portId: from.id }
+      const hover = from ? findPortAt(w, from, undefined, (r) => canConnect(sheet, fromRef!, r)) : undefined
+      const branch = from && !hover ? lineAt(w) : undefined
+      const branchLine = branch && sheet.lines.find((l) => l.id === branch.lineId)
+      setDrag({ ...drag, cur: w, from, hover, lineHover: branch && branchLine && portAccepts(sheet, fromRef!, branchLine.fluid) ? branch : undefined })
     } else if (drag.t === 'seg') {
       const off = snap(drag.horizontal ? w.y - drag.start.y : w.x - drag.start.x)
       const next = off === 0 ? drag.base : moveSegment(drag.base, drag.i, off, drag.aDir, drag.bDir)
@@ -390,7 +401,8 @@ export function Canvas() {
       }
     } else if (drag.t === 'reconnect') {
       const l = sheet.lines.find((x) => x.id === drag.lineId)
-      const hover = l ? findPortAt(w, undefined, l[drag.end]) : undefined
+      const otherEnd = l && l[drag.end === 'from' ? 'to' : 'from']
+      const hover = l ? findPortAt(w, undefined, l[drag.end], (r) => portAccepts(sheet, r, l.fluid) && canConnect(sheet, otherEnd!, r)) : undefined
       setDrag({ ...drag, cur: w, hover })
     }
   }
@@ -406,8 +418,9 @@ export function Canvas() {
       const y0 = Math.min(d.start.y, d.cur.y), y1 = Math.max(d.start.y, d.cur.y)
       if (x1 - x0 < 1 && y1 - y0 < 1) return
       const box = { minX: x0, minY: y0, maxX: x1, maxY: y1 }
-      const hit = sheet.components.filter((c) => rectsIntersect(worldExtent(c), box)).map((c) => c.id)
+      const hit = sheet.components.filter((c) => active.components.has(c.id) && rectsIntersect(worldExtent(c), box)).map((c) => c.id)
       const lines = sheet.lines.filter((l) => {
+        if (!active.lines.has(l.id)) return false
         const r = lineRoute(sheet, l)
         return r.length > 0 && r.every((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)
       }).map((l) => l.id)
@@ -417,9 +430,8 @@ export function Canvas() {
       const a: PortRef = { componentId: d.from.comp.id, portId: d.from.id }
       const b: PortRef = { componentId: d.hover.comp.id, portId: d.hover.id }
       let newId: string | undefined
-      // a control-air connection (pneumatic actuator, pilot valve) always gets a control-air line
-      const air = isAirPort(d.from.comp.symbol, a.portId) || isAirPort(d.hover.comp.symbol, b.portId)
-      st.edit((doc) => { newId = connectPorts(doc.drawing, a, b, air ? 'pneumatic' : draw.fluid, air ? undefined : draw.size) })
+      // the line type follows the ports: control air on air connections, a process fluid on process ones
+      st.edit((doc) => { newId = connectPorts(doc.drawing, a, b, draw.fluid, draw.size, { processFluid: draw.processFluid, airSize: draw.airSize }) })
       if (newId) st.setSelection([newId])
     } else if (d.t === 'connect' && d.from && d.lineHover) {
       const a: PortRef = { componentId: d.from.comp.id, portId: d.from.id }
@@ -487,7 +499,11 @@ export function Canvas() {
   const connecting = (drag?.t === 'connect' && !!drag.from) || drag?.t === 'reconnect'
   // sensitive area of the ports: small at high zoom (so the part can be grabbed), wider when zoomed out
   const portR = Math.min(2.4, Math.max(1.1, 6 / view.k))
-  const fluid = FLUIDS[draw.fluid]
+  // line being drawn: the type follows the port it starts from
+  const fromPort = drag?.t === 'connect' ? drag.from : undefined
+  const fromMedium = fromPort && portMedium(fromPort.comp.symbol, fromPort.id)
+  const penFluid = fromMedium === 'air' ? 'pneumatic' : fromMedium === 'process' && (draw.fluid === 'pneumatic' || draw.fluid === 'signal') ? draw.processFluid : draw.fluid
+  const fluid = FLUIDS[penFluid]
   const cls = ['canvas-svg', placing ? 'placing' : '', drag?.t === 'pan' || space ? 'panning' : ''].join(' ')
 
   return (
@@ -513,16 +529,16 @@ export function Canvas() {
             </g>
           ))}
 
-          {lineHtml.map(([l, html, pts]) => (
-            <g key={l.id} className={liveLines && !liveLines.has(l.id) ? 'line-dim' : ''}>
+          {lineHtml.filter(([l]) => shown.lines.has(l.id)).map(([l, html, pts]) => (
+            <g key={l.id} className={(liveLines && !liveLines.has(l.id) ? 'line-dim' : '') + (active.lines.has(l.id) ? '' : ' layer-off')}>
               {selection.has(l.id) && <path d={pts.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join(' ')} className="sel-line" />}
               <Html html={html} data-kind="line" data-id={l.id} />
               <path d={pts.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join(' ')} className="hit-line" data-kind="line" data-id={l.id} />
             </g>
           ))}
 
-          {compHtml.map(([c, html, e]) => (
-            <g key={c.id} className="comp" data-kind="comp" data-id={c.id}>
+          {compHtml.filter(([c]) => shown.components.has(c.id)).map(([c, html, e]) => (
+            <g key={c.id} className={'comp' + (active.components.has(c.id) ? '' : ' layer-off')} data-kind="comp" data-id={c.id}>
               <rect className="comp-hit" x={e.minX - 1.5} y={e.minY - 1.5} width={e.maxX - e.minX + 3} height={e.maxY - e.minY + 3} rx={1.5} />
               <Html html={html} data-kind="comp" data-id={c.id} />
             </g>
@@ -555,7 +571,7 @@ export function Canvas() {
           })}
 
           {!locked && portHandles.map((h) => (
-            !h.used && (
+            !h.used && active.components.has(h.comp) && (
               <g key={h.key} className={'port' + (connecting ? ' live' : '')} data-kind="port" data-comp={h.comp} data-pos={`${h.pos.x},${h.pos.y}`}>
                 <circle cx={h.pos.x} cy={h.pos.y} r={portR} className="port-hit" />
                 <circle cx={h.pos.x} cy={h.pos.y} r={Math.min(1.1, portR * 0.5)} className="port-dot" />
@@ -579,7 +595,7 @@ export function Canvas() {
           })}
           {(drag?.t === 'connect' || drag?.t === 'reconnect') && drag.hover && <circle cx={drag.hover.p.x} cy={drag.hover.p.y} r={2.2} className="port-target" />}
           {drag?.t === 'connect' && drag.lineHover && <circle cx={drag.lineHover.point.x} cy={drag.lineHover.point.y} r={2.4} className="branch-target" />}
-          {preview && <path d={preview} fill="none" stroke={fluid.color} strokeWidth={lineWidth(draw.fluid, draw.size) + 0.15} strokeDasharray="2 1.2" pointerEvents="none" />}
+          {preview && <path d={preview} fill="none" stroke={fluid.color} strokeWidth={lineWidth(penFluid, penFluid === 'pneumatic' ? draw.airSize : draw.size) + 0.15} strokeDasharray="2 1.2" pointerEvents="none" />}
           {drag?.t === 'marquee' && (
             <rect className="marquee" x={Math.min(drag.start.x, drag.cur.x)} y={Math.min(drag.start.y, drag.cur.y)}
               width={Math.abs(drag.cur.x - drag.start.x)} height={Math.abs(drag.cur.y - drag.start.y)} />
@@ -597,12 +613,39 @@ export function Canvas() {
         </div>
       )}
 
+      {!locked && <LayerPanel />}
+
       <div className="zoom">
         <button className="icon-btn" aria-label={t('Zoom out')} onClick={() => zoomAt(0.8, size.w / 2, size.h / 2)}><Minus size={15} /></button>
         <span>{Math.round((view.k / 3.78) * 100)}%</span>
         <button className="icon-btn" aria-label={t('Zoom in')} onClick={() => zoomAt(1.25, size.w / 2, size.h / 2)}><Plus size={15} /></button>
         <button className="icon-btn" aria-label={t('Fit all')} title={t('Fit all (0)')} onClick={() => store.getState().setView(fitView(size.w, size.h, drawingBounds(sheet)))}><Maximize size={15} /></button>
       </div>
+    </div>
+  )
+}
+
+/** Levels of the drawing, like layers in a video editor: the eye shows or hides one, the padlock keeps it visible but not editable. */
+function LayerPanel() {
+  const layers = useStore((s) => s.layers)
+  const setLayer = useStore((s) => s.setLayer)
+  const rows: [keyof typeof layers, string][] = [['process', t('Fluid system')], ['air', t('Actuation')]]
+  return (
+    <div className="layer-panel" role="group" aria-label={t('Levels')}>
+      {rows.map(([id, label]) => {
+        const st = layers[id]
+        return (
+          <div key={id} className={'layer-row' + (st.visible ? '' : ' hidden')}>
+            <button className="icon-btn" aria-pressed={st.visible} aria-label={st.visible ? t('Hide level') : t('Show level')} title={st.visible ? t('Hide level') : t('Show level')} onClick={() => setLayer(id, { visible: !st.visible })}>
+              {st.visible ? <Eye size={15} /> : <EyeOff size={15} />}
+            </button>
+            <button className="icon-btn" aria-pressed={st.locked} aria-label={st.locked ? t('Unlock level') : t('Lock level')} title={st.locked ? t('Unlock level') : t('Lock level (visible, not editable)')} onClick={() => setLayer(id, { locked: !st.locked })}>
+              {st.locked ? <Lock size={14} /> : <Unlock size={14} />}
+            </button>
+            <span>{label}</span>
+          </div>
+        )
+      })}
     </div>
   )
 }

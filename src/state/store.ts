@@ -5,8 +5,8 @@ import { compareVersions, fetchLatestRelease, installUpdate, type LatestRelease 
 import { resolveLanguage, setUiLanguage, t, uiLanguage, type LanguagePref } from '../i18n'
 import { MAX_RECENTS, isPristineTab, mergeRecoverable, pushRecent, worthRecovering, type RecentFile, type Recoverable } from './session'
 import {
-  DEFAULT_PIPE_SIZE, checkIntegrity, copyItems, pruneBom, createEmptyDocument, deleteItems, newId, pasteItems, readDocument,
-  type Clip, type FluidDocument, type FluidId,
+  DEFAULT_AIR_SIZE, DEFAULT_PIPE_SIZE, LAYERS_OPEN, checkIntegrity, copyItems, pruneBom, createEmptyDocument, deleteItems, newId, pasteItems, readDocument,
+  type Clip, type FluidDocument, type FluidId, type Layer, type LayerState,
 } from '../core'
 
 export interface View { x: number; y: number; k: number }
@@ -53,7 +53,7 @@ interface Store {
   /** moduli opzionali attivi (id → true) */
   modules: Record<string, boolean>
   /** values used for new lines */
-  draw: { fluid: FluidId; size: string }
+  draw: { fluid: FluidId; size: string; airSize: string; /** last process fluid chosen: used when a line joins process connections while the pen is on control air */ processFluid: FluidId }
   /** simbolo in posa (click libreria → click canvas) */
   placing: string | null
   inspectorTab: InspectorTab
@@ -86,6 +86,9 @@ interface Store {
   setTheme: (t: Theme) => void
   setModule: (id: string, on: boolean) => void
   setDraw: (d: Partial<Store['draw']>) => void
+  /** the two levels of the drawing (fluid system, actuation): each can be hidden (eye) or locked */
+  layers: LayerState
+  setLayer: (l: Layer, patch: Partial<LayerState[Layer]>) => void
   setPlacing: (id: string | null) => void
   setInspectorTab: (t: InspectorTab) => void
   setActivePhase: (id: string | null) => void
@@ -267,7 +270,17 @@ export const useStore = create<Store>((set, get) => ({
   install: { phase: 'idle', percent: null },
   updateSeen: readKey(UPDATE_SEEN_KEY) ?? '',
   modules: loadModules(),
-  draw: { fluid: 'oxidizer', size: DEFAULT_PIPE_SIZE },
+  draw: { fluid: 'oxidizer', size: DEFAULT_PIPE_SIZE, airSize: DEFAULT_AIR_SIZE, processFluid: 'oxidizer' },
+  layers: LAYERS_OPEN,
+  setLayer: (layer, patch) => set((s) => {
+    const layers = { ...s.layers, [layer]: { ...s.layers[layer], ...patch } }
+    const open = (l: Layer) => layers[l].visible && !layers[l].locked
+    // the pen follows what can be edited: control air if only the air level is open, a process fluid if only the process is
+    const f = s.draw.fluid
+    const draw = open('air') && !open('process') ? { ...s.draw, fluid: 'pneumatic' as const }
+      : open('process') && !open('air') && (f === 'pneumatic' || f === 'signal') ? { ...s.draw, fluid: s.draw.processFluid } : s.draw
+    return { layers, draw }
+  }),
   placing: null,
   inspectorTab: 'props',
   activePhase: null,
@@ -334,7 +347,7 @@ export const useStore = create<Store>((set, get) => ({
     try { localStorage.setItem(THEME_KEY, theme) } catch { /* storage unavailable */ }
     set({ theme })
   },
-  setDraw: (d) => set((s) => ({ draw: { ...s.draw, ...d } })),
+  setDraw: (d) => set((s) => ({ draw: { ...s.draw, ...d, ...(d.fluid && d.fluid !== 'pneumatic' && d.fluid !== 'signal' ? { processFluid: d.fluid } : {}) } })),
   setPlacing: (placing) => set({ placing }),
   setInspectorTab: (inspectorTab) => set({ inspectorTab }),
   setActivePhase: (activePhase) => set({ activePhase }),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ALL_SYMBOLS, FLUID_IDS, getSymbol, renumberTags, addBomGroup, bomItems, moveBomGroup, paginateBom, removeBomGroup, renameBomGroup, setBomGrouped, setBomRowGroup, addBomExtra, bomEditorRows, pruneBom, removeBomExtra, resetBom, setBomCell, setBomHidden, replaceComponents, mountInstrument, portEnds, setPortEnd, planLabels, renderLine, addComponent, bomRows, checkIntegrity, componentPorts, connectPorts, copyItems, createEmptyDocument,
+  ALL_SYMBOLS, FLUID_IDS, getSymbol, addBomGroup, bomItems, moveBomGroup, paginateBom, removeBomGroup, renameBomGroup, setBomGrouped, setBomRowGroup, addBomExtra, bomEditorRows, pruneBom, removeBomExtra, resetBom, setBomCell, setBomHidden, replaceComponents, mountInstrument, portEnds, setPortEnd, planLabels, renderLine, addComponent, bomRows, checkIntegrity, componentPorts, connectPorts, copyItems, createEmptyDocument,
   deleteItems, freePorts, lineRoute, mirrorComponents, parseDocument, pasteItems, planExport, readDocument, renderAllPages,
   renderComponent, rotateComponents, runChecks, traceFlow, type FluidDocument,
 } from './core'
@@ -546,25 +546,5 @@ describe('numbering and codes', () => {
     const lc = addComponent(doc, 'instr.wt', 60, 0)
     expect(lc.tag).toBe('LC-1')
     expect(getSymbol('instr.wt').prims.some((p) => p.k === 'text' && p.s === 'LC')).toBe(true)
-  })
-
-  it('renumbers automatic tags from 1 (also with old codes), without touching the hand-made ones', () => {
-    const doc = createEmptyDocument()
-    const mk = (symbol: string, tag: string) => { const c = addComponent(doc, symbol, 0, 0); c.tag = tag; return c }
-    const a = mk('valve.ball', 'BV-101'), b = mk('valve.ball', 'BV-105'), hand = mk('valve.ball', 'MAIN')
-    const sv = mk('valve.solenoid2', 'SV-101'), wt = mk('instr.wt', 'WT-102'), tt = mk('instr.tt', 'TT-101')
-    expect(renumberTags(doc)).toBe(5)
-    expect([a.tag, b.tag, hand.tag, sv.tag, wt.tag, tt.tag]).toEqual(['BV-1', 'BV-2', 'MAIN', 'EV-1', 'LC-1', 'TC-1'])
-    expect(renumberTags(doc)).toBe(0) // already in place
-    expect(checkIntegrity(doc)).toEqual([])
-  })
-
-  it('a hand-made tag already equal to a free number creates no duplicates', () => {
-    const doc = createEmptyDocument()
-    const a = addComponent(doc, 'valve.ball', 0, 0); a.tag = 'BV-5'
-    const b = addComponent(doc, 'valve.ball', 30, 0); b.tag = 'BV-9'
-    renumberTags(doc)
-    expect(new Set(doc.drawing.components.map((c) => c.tag)).size).toBe(2)
-    expect(doc.drawing.components.map((c) => c.tag)).toEqual(['BV-1', 'BV-2'])
   })
 })

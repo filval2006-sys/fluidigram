@@ -5,9 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Removed
+- The *Renumber the tags from 1* button of the project panel: it was a one-off tool for projects created before tags started at 1.
+
+### Fixed
+- A line could be created, branched or reconnected to a component or port that does not exist.
+
 ### Added
 - **Pneumatic ball valves.** Two new symbols with a piston actuator: spring return (one air port, rest state NC/NO written next to it) and double acting (two air ports).
 - **5/2 pilot solenoid valve.** Two squares with the standard arrows, five ports (A, B, P, and the exhausts R and S) in two versions: solenoid + spring or double solenoid.
+- **Two levels: fluid system and actuation.** A panel on the canvas lists the two levels like layers in a video editor: the eye shows or hides one, the padlock keeps it visible but not editable (dimmed, not clickable). The new-line bar is split into Fluids, Air and Signals, follows what can be edited, and the control-air tubing has its own size (default Ø6 mm). The air level is the control-air lines, the pilot valves and what only they touch (the air bottle), plus the wiring of the pilot valves; sensor wiring stays with the process.
+- **Export in sections.** The exported document is the whole drawing first, then the fluid system and then the actuation (control air). Each section repeats the drawing with the other level faded to a low opacity, its own legend and its own bill of materials; the sheets are numbered through the whole document and the title block names the section. The export window lets you choose which sections to include (`export.sections`, all by default); when the drawing has no actuation only the overview is exported, so existing files export as before.
+- **Spring-loaded pressure regulator.** The library now has the spring-loaded regulator (spring with adjusting arrow) next to the dome-loaded one, which gets an optional dome connection.
+- **Line type follows the ports.** Connections are of a kind: control air (actuator ports of the pneumatic valves, pilot valves, regulator dome) or process (the valve body of a pneumatic valve); the others take either. A line drawn from or to an air port is always control air with the control-air tubing size, a line on a process port is never control air, and an air port cannot be joined to a process port (not even by dragging the end of a line or branching). The line being drawn shows its real type before you release, and the checks flag a wrong type if it is changed by hand.
 - **Control-air handling.** Port B of the pilot valve may stay free (single-acting actuator). A line drawn from or to an air port is automatically a control-air line; the checks flag an air port wired to oxidizer or fuel, exhausts of the pilot valve may stay open, and pilot valves do not appear in the valve states of the operating phases.
 
 ## [0.5.2] - 2026-10-13

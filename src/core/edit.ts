@@ -1,3 +1,4 @@
+import { canConnect, fluidForConnection, mediumAccepts, portAccepts } from './media'
 import type { Dir } from './geometry'
 import { GRID } from './geometry'
 import { componentPorts, lineRoute } from './scene'
@@ -46,12 +47,27 @@ function clearEnds(sheet: Drawing, ...refs: PortRef[]): void {
   }
 }
 
+/** The component is in the drawing and the symbol has that port. */
+const portExists = (sheet: Drawing, ref: PortRef): boolean => {
+  const c = sheet.components.find((x) => x.id === ref.componentId)
+  return !!c && getSymbol(c.symbol).ports.some((p) => p.id === ref.portId)
+}
+
 /** Creates a line between two free, distinct ports; returns the id, or undefined if not valid. */
-export function connectPorts(sheet: Drawing, from: PortRef, to: PortRef, fluid: FluidId, size?: string): string | undefined {
+/**
+ * The line type follows the ports: control air on air connections (never joined to a process connection), a process
+ * fluid on process connections; `pen` is the fluid chosen in the toolbar for everything else.
+ */
+export function connectPorts(sheet: Drawing, from: PortRef, to: PortRef, pen: FluidId, size?: string, opts: { processFluid?: FluidId; airSize?: string } = {}): string | undefined {
   if (from.componentId === to.componentId && from.portId === to.portId) return undefined
+  if (!portExists(sheet, from) || !portExists(sheet, to)) return undefined
   if (!isPortFree(sheet, from) || !isPortFree(sheet, to)) return undefined
+  if (!canConnect(sheet, from, to)) return undefined
+  const fluid = fluidForConnection(sheet, from, to, pen, opts.processFluid)
+  // thin tubing for control air, the size of the toolbar otherwise
+  const lineSize = fluid === 'pneumatic' ? (opts.airSize ?? (pen === 'pneumatic' ? size : undefined)) : size
   const id = newId('l')
-  sheet.lines.push({ id, fluid, from, to, ...(size ? { size } : {}) })
+  sheet.lines.push({ id, fluid, from, to, ...(lineSize ? { size: lineSize } : {}) })
   clearEnds(sheet, from, to)
   return id
 }
@@ -146,7 +162,10 @@ export function reconnectLine(d: Drawing, lineId: string, end: 'from' | 'to', to
   const other = end === 'from' ? l.to : l.from
   if (other.componentId === to.componentId && other.portId === to.portId) return false
   const same = l[end].componentId === to.componentId && l[end].portId === to.portId
+  if (!portExists(d, to)) return false
   if (!same && !isPortFree(d, to)) return false
+  // an air connection never joins a process one, and the line type has to suit the new port
+  if (!canConnect(d, other, to) || !portAccepts(d, to, l.fluid)) return false
   l[end] = { componentId: to.componentId, portId: to.portId }
   delete l.route
   clearEnds(d, to)
@@ -160,7 +179,9 @@ export function reconnectLine(d: Drawing, lineId: string, end: 'from' | 'to', to
 export function branchFromLine(doc: FluidDocument, lineId: string, at: { x: number; y: number }, branch: PortRef, size?: string): string | undefined {
   const d = doc.drawing
   const line = d.lines.find((l) => l.id === lineId)
-  if (!line || !isPortFree(d, branch)) return undefined
+  if (!line || !portExists(d, branch) || !isPortFree(d, branch)) return undefined
+  // a branch takes the type of the line: an air connection only branches off control air, a process one never does
+  if (!portAccepts(d, branch, line.fluid)) return undefined
   const route = lineRoute(d, line)
   const hit = nearestOnRoute(route, at)
   if (!hit) return undefined
@@ -263,8 +284,11 @@ export function replaceComponents(doc: FluidDocument, ids: ReadonlySet<string>, 
     for (const id of [...attached, ...withEnd.filter((x) => !attached.has(x))]) {
       const from = oldPorts.find((p) => p.id === id)
       if (!from) continue
+      // a line only goes to a connection of its own kind (control air to an air port, never to a process one)
+      const fluids = d.lines.flatMap((l) => [l.from, l.to].filter((r) => r.componentId === c.id && r.portId === id).map(() => l.fluid))
+      const kindOk = (portId: string) => fluids.every((f) => mediumAccepts(def.ports.find((p) => p.id === portId)?.medium, f))
       const fits = newPorts
-        .filter((q) => !taken.has(q.id) && q.dir === from.dir)
+        .filter((q) => !taken.has(q.id) && q.dir === from.dir && kindOk(q.id))
         .map((q) => ({ q, dist: Math.hypot(q.p.x - from.p.x, q.p.y - from.p.y) + (q.id === id ? -0.5 : 0) }))
         .filter((x) => x.dist <= REPLACE_REACH)
         .sort((a, b) => a.dist - b.dist)
@@ -310,43 +334,4 @@ export function replaceComponents(doc: FluidDocument, ids: ReadonlySet<string>, 
     result.replaced.push(c.id)
   }
   return result
-}
-
-/** Prefixes used in the past by symbols that later changed code: tags like these count as automatic. */
-const LEGACY_PREFIXES: Record<string, string[]> = {
-  'valve.solenoid2': ['SV'],
-  'valve.solenoid3': ['SV'],
-  'instr.tt': ['TT'],
-  'instr.wt': ['WT'],
-}
-
-/**
- * Renumbers automatic tags (PREFIX-number) from 1 without gaps, keeping their order; tags chosen by hand are not touched.
- * Needed for projects created when numbering started at 101. Returns how many tags changed. Mutates the document.
- */
-export function renumberTags(doc: FluidDocument): number {
-  const byPrefix = new Map<string, { c: Component; n: number }[]>()
-  for (const c of doc.drawing.components) {
-    const prefix = getSymbol(c.symbol).tagPrefix
-    const all = [prefix, ...(LEGACY_PREFIXES[c.symbol] ?? [])].join('|')
-    const m = new RegExp(`^(?:${all})-(\\d+)$`).exec(c.tag)
-    if (m) byPrefix.set(prefix, [...(byPrefix.get(prefix) ?? []), { c, n: Number(m[1]) }])
-  }
-  // to avoid collisions with hand-written tags equal to a free number, the occupied one is skipped
-  const taken = new Set(doc.drawing.components.map((c) => c.tag))
-  let changed = 0
-  const plan: { c: Component; tag: string }[] = []
-  for (const [prefix, items] of byPrefix) {
-    items.sort((a, b) => a.n - b.n)
-    for (const { c } of items) taken.delete(c.tag)
-    let k = 0
-    for (const { c } of items) {
-      let tag: string
-      do { k += 1; tag = `${prefix}-${k}` } while (taken.has(tag))
-      taken.add(tag)
-      plan.push({ c, tag })
-    }
-  }
-  for (const { c, tag } of plan) if (c.tag !== tag) { c.tag = tag; changed++ }
-  return changed
 }

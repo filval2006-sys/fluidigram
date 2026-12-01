@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileImage, FileText, FileType, Loader2, Plus, Trash2, X } from 'lucide-react'
-import { PAGE, describePlan, planExport, renderAllPages, renderPhasePages, type ExportSize, type Lang, type SheetFormat } from '../core'
+import { PAGE, describeSections, planSections, renderPhasePages, renderSections, type ExportSize, type Lang, type SheetFormat } from '../core'
 import { svgPagesToPdf, svgToPng } from '../platform/exporters'
 import { saveFiles, type OutFile } from '../platform/files'
 import { N_, t, tp, uiLanguage } from '../i18n'
@@ -26,8 +26,9 @@ export function ExportDialog({ onClose, notify, kind = 'design' }: { onClose: ()
   const [page, setPage] = useState(1)
   const [busy, setBusy] = useState<string | null>(null)
 
-  const plan = useMemo(() => planExport(doc), [doc])
-  const pages = useMemo(() => (phasesDoc ? renderPhasePages(doc) : renderAllPages(doc, plan)), [doc, plan, phasesDoc])
+  // the document is made of sections (overview, fluid system, actuation), each with its own bill of materials
+  const planned = useMemo(() => planSections(doc), [doc])
+  const pages = useMemo(() => (phasesDoc ? renderPhasePages(doc) : renderSections(doc, planned)), [doc, planned, phasesDoc])
   const cur = Math.min(page, pages.length)
 
   useEffect(() => {
@@ -46,6 +47,22 @@ export function ExportDialog({ onClose, notify, kind = 'design' }: { onClose: ()
   const l10n = (key: 'title' | 'subtitle', l: Lang, v: string) => meta((m) => { m[key] = { it: m[key]?.it ?? '', en: m[key]?.en ?? '', [l]: v } })
   const text = (key: 'company' | 'drawingNo' | 'revision' | 'date' | 'drawnBy' | 'checkedBy') => (v: string) => meta((m) => { m[key] = v })
 
+  const secKeys = ['all', 'process', 'air'] as const
+  const onlyOne = secKeys.filter((k) => ex.sections[k]).length === 1
+  const setSection = (k: (typeof secKeys)[number], on: boolean) => { if (on || !onlyOne) edit((d) => { d.export.sections[k] = on }) }
+  /** what a sheet is: section and kind (drawing, bill of materials, valve states) */
+  const pageNote = (n: number): string => {
+    let off = 0
+    for (const { plan } of planned) {
+      if (n <= off + plan.totalPages) {
+        const i = n - off
+        const kind = i > plan.tiles.length + plan.bomPages ? t('valve states') : i > plan.tiles.length ? t('bill of materials') : ''
+        return [plan.section?.[uiLanguage()], kind].filter(Boolean).map((x) => ' · ' + x).join('')
+      }
+      off += plan.totalPages
+    }
+    return ''
+  }
   const base = `${slug(doc.meta.drawingNo || doc.meta.title[ex.lang] || doc.meta.title.it)}_${phasesDoc ? (ex.lang === 'it' ? 'fasi' : 'phases') + '_' : ''}${ex.lang}`
 
   const run = async (kind: 'pdf' | 'svg' | 'png') => {
@@ -76,7 +93,7 @@ export function ExportDialog({ onClose, notify, kind = 'design' }: { onClose: ()
       <div className="export" role="dialog" aria-modal aria-label={t('Export')} onMouseDown={(e) => e.stopPropagation()}>
         <header className="export-head">
           <h2>{phasesDoc ? t('Export operating phases') : t('Export drawing')}</h2>
-          <span className="export-summary">{phasesDoc ? t('{sheets}: one page per phase and the summary table', { sheets: tp(pages.length, '{n} sheet', '{n} sheets') }) : describePlan(plan, uiLanguage())}</span>
+          <span className="export-summary">{phasesDoc ? t('{sheets}: one page per phase and the summary table', { sheets: tp(pages.length, '{n} sheet', '{n} sheets') }) : describeSections(planned, uiLanguage())}</span>
           <div className="spacer" />
           <button className="icon-btn" aria-label={t('Close')} onClick={onClose} disabled={!!busy}><X size={18} /></button>
         </header>
@@ -106,6 +123,15 @@ export function ExportDialog({ onClose, notify, kind = 'design' }: { onClose: ()
                 </div>
               </Field>
               <div className="checks">
+                {!phasesDoc && (
+                  <div className="levels">
+                    <span>{t('Sections')}</span>
+                    {([['all', t('Overview')], ['process', t('Fluid system')], ['air', t('Actuation (control air)')]] as const).map(([k, label]) => (
+                      <label key={k}><input type="checkbox" checked={ex.sections[k]} disabled={ex.sections[k] && onlyOne} onChange={(e) => setSection(k, e.target.checked)} />{label}</label>
+                    ))}
+                    <small>{t('Each section has its drawing, with the other level faded, and its own bill of materials. Without actuation in the drawing only the overview is exported.')}</small>
+                  </div>
+                )}
                 <label><input type="checkbox" checked={ex.color} onChange={(e) => setEx({ color: e.target.checked })} />{phasesDoc ? t('In color (green and red states; otherwise black and white)') : t('Colored lines (otherwise black and white)')}</label>
                 {!phasesDoc && <><label><input type="checkbox" checked={ex.legend} onChange={(e) => setEx({ legend: e.target.checked })} />{t('Legend')}</label>
                 <label><input type="checkbox" checked={ex.bom} onChange={(e) => setEx({ bom: e.target.checked })} />{t('Bill of materials')}</label>
@@ -158,7 +184,7 @@ export function ExportDialog({ onClose, notify, kind = 'design' }: { onClose: ()
             </div>
             <div className="preview-nav">
               <button className="icon-btn" aria-label={t('Previous sheet')} disabled={cur <= 1} onClick={() => setPage(cur - 1)}><ChevronLeft size={18} /></button>
-              <span>{t('Sheet {cur} of {total}', { cur, total: pages.length })}{phasesDoc ? '' : cur > plan.tiles.length + plan.bomPages ? ' · ' + t('valve states') : cur > plan.tiles.length ? ' · ' + t('bill of materials') : ''}</span>
+              <span>{t('Sheet {cur} of {total}', { cur, total: pages.length })}{phasesDoc ? '' : pageNote(cur)}</span>
               <button className="icon-btn" aria-label={t('Next sheet')} disabled={cur >= pages.length} onClick={() => setPage(cur + 1)}><ChevronRight size={18} /></button>
             </div>
             {pages.length > 1 && (

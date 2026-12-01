@@ -1,4 +1,4 @@
-import { deleteItems, mirrorComponents, rotateComponents } from '../core'
+import { LAYERS_OPEN, deleteItems, mirrorComponents, rotateComponents, viewSets } from '../core'
 import { useStore } from '../state/store'
 
 export function isTyping(t: EventTarget | null): boolean {
@@ -52,7 +52,11 @@ export function runEditCommand(id: string): boolean {
     case 'duplicate': if (sel.size) st.duplicateSelection(); break
     case 'select-all': {
       const d = tab?.doc.drawing
-      if (d) st.setSelection([...d.components.map((c) => c.id), ...d.lines.map((l) => l.id), ...d.annotations.map((a) => a.id)])
+      // only what can be edited: not the levels that are hidden or locked
+      if (d) {
+        const { editable } = viewSets(d, st.step === 'operation' ? LAYERS_OPEN : st.layers)
+        st.setSelection([...d.components.filter((c) => editable.components.has(c.id)).map((c) => c.id), ...d.lines.filter((l) => editable.lines.has(l.id)).map((l) => l.id), ...d.annotations.map((a) => a.id)])
+      }
       break
     }
     case 'delete': if (sel.size) { st.edit((d) => deleteItems(d.drawing, sel)); st.setSelection([]) } break

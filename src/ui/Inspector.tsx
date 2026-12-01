@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Copy, FlipHorizontal2, RotateCw, Trash2 } from 'lucide-react'
 import {
-  ACTUATORS, ALL_SYMBOLS, CATEGORY_NAMES, END_KINDS, FLUIDS, FLUID_IDS, componentPorts, deleteItems, freePorts, portEnds, renumberTags, replaceComponents, setPortEnd, manualRouteValid, filterPipeSizes, getSymbol, mirrorComponents, rotateComponents, checkReport,
+  ACTUATORS, ALL_SYMBOLS, CATEGORY_NAMES, END_KINDS, FLUIDS, FLUID_IDS, componentPorts, deleteItems, freePorts, portEnds, replaceComponents, setPortEnd, manualRouteValid, filterPipeSizes, getSymbol, mirrorComponents, rotateComponents, checkReport,
   TONES, type Annotation, type Component, type Dir, type SymbolCategory, type Drawing, type EndKind, type FluidId, type Line,
 } from '../core'
 import { N_, t, tp, uiLanguage } from '../i18n'
@@ -323,7 +323,6 @@ function ProjectSummary() {
   const m = tab.doc.meta
   const fluids = [...new Set(d.lines.map((l) => l.fluid))]
   const setTitle = (l: 'it' | 'en', v: string) => edit((x) => { x.meta.title[l] = v })
-  const [renumbered, setRenumbered] = useState<number | null>(null)
 
   return (
     <>
@@ -336,11 +335,6 @@ function ProjectSummary() {
           <div><b>{fluids.length}</b><span>{t('fluids')}</span></div>
         </div>
         <p className="muted small">{t('Title block, legend, format and layout are set in Export: here you draw without thinking about the sheet.')}</p>
-      </Section>
-      <Section title={t('Numbering')}>
-        <p className="muted small">{t('New tags start at 1 (BV-1, BV-2…). In old projects you can renumber the automatic ones from 1, without gaps, keeping their order; tags you wrote yourself do not change.')}</p>
-        <button className="wide-btn" onClick={() => { let n = 0; edit((x) => { n = renumberTags(x) }); setRenumbered(n) }}>{t('Renumber the tags from 1')}</button>
-        {renumbered !== null && <p className="muted small">{renumbered ? tp(renumbered, '{n} tag changed. You can undo with ⌘Z.', '{n} tags changed. You can undo with ⌘Z.') : t('The tags are already in order from 1.')}</p>}
       </Section>
       <Section title={t('Shortcuts')}>
         <ul className="keys">

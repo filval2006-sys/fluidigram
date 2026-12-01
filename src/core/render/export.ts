@@ -1,6 +1,7 @@
 import { t } from '../i18n'
 import { lineRoute, worldExtent } from '../scene'
-import type { Drawing, ExportSettings, FluidDocument, Lang } from '../types'
+import { filterDrawing, layerSets, type LayerView } from '../layers'
+import type { Drawing, ExportSettings, FluidDocument, L10n, Lang } from '../types'
 import type { Point } from '../geometry'
 import { bomItems, bomRowsPerPage, paginateBom, renderBomPage, renderStatesPage, stateRows } from './bom'
 import { layoutFor, type PageLayout, type Rect } from './layout'
@@ -30,7 +31,16 @@ export interface ExportPlan {
   bomPages: number
   statesPages: number
   totalPages: number
+  /** level the bill of materials and the legend are about; the other level is drawn faded ('all' = nothing faded) */
+  view: LayerView
+  /** name of the section, written in the title block */
+  section?: L10n
+  /** place of these sheets in a document made of several sections */
+  numbering?: { offset: number; total: number }
 }
+
+/** A section of the exported document (see `planSections`). */
+export interface SectionSpec { view: LayerView; label?: L10n }
 
 type Routes = { points: Point[] }[]
 
@@ -104,7 +114,7 @@ function annsIntersect(d: Drawing, region: Rect): Drawing['annotations'] {
   })
 }
 
-export function planExport(doc: FluidDocument, settings: ExportSettings = doc.export): ExportPlan {
+export function planExport(doc: FluidDocument, settings: ExportSettings = doc.export, section: SectionSpec = { view: 'all' }): ExportPlan {
   const layout = layoutFor(settings.format, settings.legend)
   const area = layout.drawing
   const d = doc.drawing
@@ -149,10 +159,11 @@ export function planExport(doc: FluidDocument, settings: ExportSettings = doc.ex
   }
   if (!tiles.length) tiles.push({ col: 0, row: 0, region: { x: xCuts[0], y: yCuts[0], w: xCuts[1] - xCuts[0], h: yCuts[1] - yCuts[0] }, number: 1 })
 
-  const bomPages = settings.bom ? paginateBom(bomItems(d, settings.lang, doc.bom), bomRowsPerPage(layout, tableMul)).length : 0
-  const stRows = settings.states && doc.phases.length ? stateRows(d, doc.phases, settings.lang).length : 0
+  const bd = filterDrawing(d, section.view)
+  const bomPages = settings.bom ? paginateBom(bomItems(bd, settings.lang, doc.bom), bomRowsPerPage(layout, tableMul)).length : 0
+  const stRows = settings.states && doc.phases.length ? stateRows(bd, doc.phases, settings.lang).length : 0
   const statesPages = stRows > 0 ? Math.ceil(stRows / bomRowsPerPage(layout, tableMul)) : 0
-  return { settings, layout, scale, bounds: b, xCuts, yCuts, tiles, bomPages, statesPages, totalPages: tiles.length + bomPages + statesPages }
+  return { settings, layout, scale, bounds: b, xCuts, yCuts, tiles, bomPages, statesPages, totalPages: tiles.length + bomPages + statesPages, view: section.view, section: section.label }
 }
 
 export const scaleText = (scale: number): string => (scale === 1 ? '1:1' : `1:${+(1 / scale).toFixed(2)}`)
@@ -290,24 +301,29 @@ export function planPageContent(doc: FluidDocument, plan: ExportPlan): PagePlans
 export function renderPageSvg(doc: FluidDocument, plan: ExportPlan, pageNumber: number, plans?: PagePlans): string {
   const { settings, layout } = plan
   const lang = settings.lang
+  const bd = filterDrawing(doc.drawing, plan.view)
+  const sec = plan.section?.[lang]
+  const index = pageNumber + (plan.numbering?.offset ?? 0)
+  const total = plan.numbering?.total ?? plan.totalPages
+  const withSec = (base: string) => [base, sec].filter(Boolean).join(' – ')
   const frame = rectEl(layout.frame.x, layout.frame.y, layout.frame.w, layout.frame.h, 0.7)
 
   if (pageNumber > plan.tiles.length + plan.bomPages) {
-    const all = stateRows(doc.drawing, doc.phases, lang)
+    const all = stateRows(bd, doc.phases, lang)
     const per = bomRowsPerPage(layout, exportFactors(settings).table)
     const idx = pageNumber - plan.tiles.length - plan.bomPages - 1
     return pageShell(plan,
       frame + renderStatesPage(all.slice(idx * per, (idx + 1) * per), doc.phases, layout, lang, exportFactors(settings).table) +
       renderRevisionTable(doc, layout, lang) +
-      renderTitleBlock(doc, layout, lang, { index: pageNumber, total: plan.totalPages, scaleText: '—', subtitle: t('stateTable', lang) }))
+      renderTitleBlock(doc, layout, lang, { index, total, scaleText: '—', subtitle: withSec(t('stateTable', lang)) }))
   }
   if (pageNumber > plan.tiles.length) {
-    const pages = paginateBom(bomItems(doc.drawing, lang, doc.bom), bomRowsPerPage(layout, exportFactors(settings).table))
+    const pages = paginateBom(bomItems(bd, lang, doc.bom), bomRowsPerPage(layout, exportFactors(settings).table))
     const idx = pageNumber - plan.tiles.length - 1
     return pageShell(plan,
       frame + renderBomPage(pages[idx] ?? [], doc, layout, lang, exportFactors(settings).table) +
       renderRevisionTable(doc, layout, lang) +
-      renderTitleBlock(doc, layout, lang, { index: pageNumber, total: plan.totalPages, scaleText: '—', subtitle: t('bom', lang) }))
+      renderTitleBlock(doc, layout, lang, { index, total, scaleText: '—', subtitle: withSec(t('bom', lang)) }))
   }
 
   const tile = plan.tiles[pageNumber - 1]
@@ -325,11 +341,14 @@ export function renderPageSvg(doc: FluidDocument, plan: ExportPlan, pageNumber: 
   })
   // labels are decided on the whole drawing, so they do not change from one sheet to another
   const { labels: lp, markers } = plans ?? planPageContent(doc, plan)
+  // the level the section is about is drawn normally, the other one faded
+  const emph = plan.view === 'all' ? null : layerSets(d, plan.view, true)
+  const fade = (html: string, on: boolean) => (on ? html : `<g opacity="0.2">${html}</g>`)
   const clipId = `clip-${pageNumber}`
   const anns = annsIntersect(d, region)
   let body =
     anns.filter((a) => a.kind === 'box').map((a) => renderAnnotationBox(a, lang)).join('') +
-    lines.map((l) => renderLine(d, l, settings.color, lp.lines.get(l.id) ?? null)).join('') + comps.map((c) => renderComponent(c, { label: lp.tags.get(c.id), textScale: lp.factor })).join('') +
+    lines.map((l) => fade(renderLine(d, l, settings.color, lp.lines.get(l.id) ?? null), !emph || emph.lines.has(l.id))).join('') + comps.map((c) => fade(renderComponent(c, { label: lp.tags.get(c.id), textScale: lp.factor }), !emph || emph.components.has(c.id))).join('') +
     anns.filter((a) => a.kind === 'text').map((a) => renderAnnotationText(a, lang)).join('')
   for (const m of markers) {
     if (m.tile === tile.number) body += m.triangle + textEl(m.text.x, m.text.y, m.text.label, { size: m.text.size, anchor: m.text.anchor, bold: true })
@@ -342,9 +361,9 @@ export function renderPageSvg(doc: FluidDocument, plan: ExportPlan, pageNumber: 
 
   return pageShell(plan,
     content +
-    (settings.legend ? renderLegend(usedIn(comps, lines), layout, lang, settings.color, exportFactors(settings).table) : '') + frame +
+    (settings.legend ? renderLegend(usedIn(emph ? comps.filter((c) => emph.components.has(c.id)) : comps, emph ? lines.filter((l) => emph.lines.has(l.id)) : lines), layout, lang, settings.color, exportFactors(settings).table) : '') + frame +
     renderRevisionTable(doc, layout, lang) +
-    renderTitleBlock(doc, layout, lang, { index: pageNumber, total: plan.totalPages, scaleText: scaleText(s) }))
+    renderTitleBlock(doc, layout, lang, { index, total, scaleText: scaleText(s), ...(sec ? { subtitle: withSec(doc.meta.subtitle?.[lang] ?? '') } : {}) }))
 }
 
 export function renderAllPages(doc: FluidDocument, plan: ExportPlan): string[] {

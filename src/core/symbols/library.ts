@@ -139,8 +139,10 @@ const pistonActuator = (spring: boolean): Prim[] => [
   ...(spring ? [{ k: 'path', d: 'M5,-6 V-7 L3.2,-7.7 L6.8,-8.7 L3.2,-9.7 L5,-10.4 V-11' } as Prim] : []),
 ]
 
-const PNEU_BALL_SINGLE: PortDef[] = [W, E, { id: 'air', x: 0, y: -5, dir: 'W', medium: 'air' }]
-const PNEU_BALL_DOUBLE: PortDef[] = [W, E, { id: 'air-a', x: 0, y: -5, dir: 'W', medium: 'air' }, { id: 'air-b', x: 10, y: -10, dir: 'E', medium: 'air' }]
+const PW: PortDef = { ...W, medium: 'process' }
+const PE: PortDef = { ...E, medium: 'process' }
+const PNEU_BALL_SINGLE: PortDef[] = [PW, PE, { id: 'air', x: 0, y: -5, dir: 'W', medium: 'air' }]
+const PNEU_BALL_DOUBLE: PortDef[] = [PW, PE, { id: 'air-a', x: 0, y: -5, dir: 'W', medium: 'air' }, { id: 'air-b', x: 10, y: -10, dir: 'E', medium: 'air' }]
 
 /** Electro-pneumatic pilot valve 5/2: two squares (energized: straight arrows; rest: crossed), solenoid on the left, spring or 2nd solenoid on the right. */
 function pilot52Prims(double: boolean): Prim[] {
@@ -264,9 +266,16 @@ const SYMBOLS: SymbolDef[] = [
   },
   pilot52('valve.pilot52', { it: 'Elettrovalvola pilota 5/2 (solenoide + molla)', en: '5/2 pilot solenoid valve (solenoid + spring)' }, false),
   pilot52('valve.pilot52.double', { it: 'Elettrovalvola pilota 5/2 (doppio solenoide)', en: '5/2 pilot solenoid valve (double solenoid)' }, true),
-  inline('valve.regulator', 'Regolatore di pressione', 'Pressure regulator', 'PRV',
-    [through, bowtie, { k: 'path', d: 'M5,5 V0' }, { k: 'path', d: 'M1.5,0 A3.5,3.5 0 0 1 8.5,0 Z', fill: 'paper' }],
-    { extent: { x: 0, y: -4, w: 10, h: 14 }, avoidSides: ['N'], keywords: ['riduttore', 'riduzione', 'regulator'] }),
+  inline('valve.regulator', 'Regolatore di pressione (dome loaded)', 'Pressure regulator (dome loaded)', 'PRV',
+    [through, bowtie, { k: 'path', d: 'M5,5 V0' }, { k: 'path', d: 'M1.5,0 A3.5,3.5 0 0 1 8.5,0 Z', fill: 'paper' }, { k: 'path', d: 'M5,-3.5 V-5' }],
+    {
+      extent: { x: 0, y: -5, w: 10, h: 15 }, avoidSides: ['N'], keywords: ['riduttore', 'riduzione', 'regulator', 'dome', 'pilotato', 'cupola', 'domo'],
+      // the dome is loaded with gas: its connection is optional (a closed dome needs none)
+      ports: [W, E, { id: 'dome', x: 5, y: -5, dir: 'N', medium: 'air', optional: true }],
+    }),
+  inline('valve.regulator.spring', 'Regolatore di pressione a molla', 'Spring-loaded pressure regulator', 'PRV',
+    [through, bowtie, { k: 'path', d: 'M5,5 V-0.5 M5,-0.5 L3.2,-1.5 L6.8,-2.8 L3.2,-4.1 L6.8,-5.4 L5,-6.4 V-7.5' }, { k: 'path', d: 'M2.4,-0.5 L7.6,-7 M6.2,-6.9 L7.6,-7 L7.4,-5.7' }],
+    { extent: { x: 0, y: -8, w: 10, h: 18 }, avoidSides: ['N'], keywords: ['riduttore', 'riduzione', 'regulator', 'molla', 'spring', 'registrabile', 'adjustable'] }),
   {
     id: 'valve.relief', name: { it: 'Valvola di sicurezza (PSV)', en: 'Relief valve (PSV)' }, category: 'valves', w: 10, h: 10, tagPrefix: 'PSV', legend: true,
     extent: { x: 0, y: -4, w: 10, h: 14 }, avoidSides: ['N'], keywords: ['sfogo', 'sovrapressione', 'safety', 'relief'],
@@ -413,9 +422,9 @@ const SYMBOLS: SymbolDef[] = [
 export const ALL_SYMBOLS: readonly SymbolDef[] = SYMBOLS
 export const SYMBOL_LIBRARY: ReadonlyMap<string, SymbolDef> = new Map(SYMBOLS.map((s) => [s.id, s]))
 
-/** True if the port is a control-air connection (pneumatic actuator or pilot valve). */
-export const isAirPort = (symbolId: string, portId: string): boolean =>
-  SYMBOL_LIBRARY.get(symbolId)?.ports.some((p) => p.id === portId && p.medium === 'air') ?? false
+/** Kind of line a port accepts ('air', 'process', or undefined = either). */
+export const portMedium = (symbolId: string, portId: string): 'air' | 'process' | undefined =>
+  SYMBOL_LIBRARY.get(symbolId)?.ports.find((p) => p.id === portId)?.medium
 
 export function getSymbol(id: string): SymbolDef {
   const s = SYMBOL_LIBRARY.get(id)
